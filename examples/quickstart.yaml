@@ -1,0 +1,17 @@
+# The smallest useful set-up: one server and one machine, keyword search, nothing sent anywhere.
+# hub.example.yaml in the folder above explains the settings.
+version: 1
+services:
+  hub:
+    url: http://127.0.0.1:7440 # what machines use to reach the server
+    listen: 127.0.0.1:7440 # where the server listens
+auth:
+  enroll_code_ttl_minutes: 10
+  online_after_seconds: 60
+nodes:
+  laptop:
+    os: linux # linux, darwin (a Mac) or windows
+    description: The machine I work on
+    harnesses:
+      claude: { bin: claude, home: ~/.claude }
+      codex: { bin: codex, home: ~/.codex }

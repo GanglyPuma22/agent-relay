@@ -1,0 +1,21 @@
+# Example of the query-set format for `hub embed eval`. Placeholder values only.
+#
+# The real set lives outside git, next to the database: <data dir>/embed-eval/queries.yaml
+# (~/.local/share/hub/embed-eval/queries.yaml on Linux), because it holds real queries and
+# session ids. Each query needs at least one expected session id (sessions.id, the unit
+# `hub search` returns). Set `reviewed: true` once a person has checked the expected ids;
+# `hub embed eval` reports how many are still unreviewed.
+version: 1
+status: example
+queries:
+  - id: q01
+    q: "semantic search threshold calibration"
+    reviewed: false
+    expected:
+      - "node-a:claude:00000000-0000-0000-0000-000000000001"
+  - id: q02
+    q: "dispatch health check and circuit breaker"
+    reviewed: false
+    expected:
+      - "node-a:codex:00000000-0000-0000-0000-000000000002"
+      - "node-b:claude:00000000-0000-0000-0000-000000000003"

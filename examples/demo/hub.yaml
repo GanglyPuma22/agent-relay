@@ -1,0 +1,16 @@
+# For run.sh: a server that lives for a minute, with the made-up sessions in this folder.
+version: 1
+services:
+  hub:
+    url: http://127.0.0.1:7449
+    listen: 127.0.0.1:7449
+    ingest_min_free_gib: 0
+auth:
+  enroll_code_ttl_minutes: 10
+  online_after_seconds: 60
+nodes:
+  demo:
+    os: linux
+    harnesses:
+      claude: { bin: claude, home: "@DEMO@/claude" }
+      codex: { bin: codex, home: "@DEMO@/codex" }

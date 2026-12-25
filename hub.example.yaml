@@ -1,0 +1,294 @@
+version: 1
+services:
+  hub:
+    url: https://atticpc.example.ts.net # what nodes use to reach the server
+    listen: 127.0.0.1:7440 # where `hub server` binds
+    # ingest_min_free_gib: 10 # reserve on the database and host volumes. 0 disables the check.
+    # ingest_host_volume: /mnt/c # inferred on WSL2. Set the actual backing drive if Ubuntu was moved.
+auth:
+  enroll_code_ttl_minutes: 10
+  online_after_seconds: 60
+  # status_read_nodes: [laptop] # enrolled viewers, including status-mcp
+  # status_view_key_sha256: ... # lowercase SHA-256 digest of a separate browser key
+# query_log: # disabled unless explicitly enabled on a private Hub with named callers
+#   enabled: true
+#   callers:
+#     laptop: {} # timing, outcomes and result counts
+#   retention_hours: 168
+
+# Open pull requests of cloud agents in `hub unfinished` and the weekly message: whose repositories, and
+# which secret (secrets.env_files) holds a token that may read them. Hub only reads. Older hub builds refuse this block.
+# github:
+#   owner: your-github-name
+#   token_env: GITHUB_TOKEN
+
+# Explicit, directional file routes. Omit this section to disable file handoffs.
+# file_inbox:
+#   allow:
+#     - { from: atticpc, to: laptop }
+nodes:
+  atticpc:
+    # physical_host: Atticpc # use the same label for its Windows node
+    os: linux
+    description: Always-on WSL box; OpenClaw gateway
+    capabilities: [always-on, openclaw]
+    harnesses: # ~ is this machine's own home folder, here and in every path under nodes: and repos:
+      claude: { bin: claude, home: ~/.claude }
+      codex: { bin: codex, home: ~/.codex }
+      # A folder (git checkout) of *.md digests to index: one session per file, one event per "## " section,
+      # replaced when the file is rewritten. Searchable, never a dispatch target.
+      # markdown: { home: ~/code/example-project-context, label: example-project }
+      openclaw:
+        node_bin: /usr/bin/node
+        db: ~/.openclaw/agents/main/agent/openclaw-agent.sqlite
+        # Dispatch needs a separate stdio helper (run with node_bin) that isn't part of this repository.
+        helper: ~/.openclaw/workspace/codex-skills/openclaw-delegated-sessions/server/openclaw-delegated-sessions.mjs
+        # --notify: openclaw:<topic> posts in that topic of telegram_group and wakes its session;
+        # telegram:dm posts one note to the bot DM (the chat id), no agent turn.
+        # notify: { telegram_group: "-100…", telegram_dm: "…" }
+    # `hub d --path <dir>`: directories under these may be targeted as-is; anything else needs
+    # --authorize-paths on that run (off entirely with task_paths: false).
+    path_roots: [~/code]
+    # task_paths: true
+    # Never a target, never readable by the harness, on top of the built-in list (~/.keys, ~/.ssh,
+    # ~/.gnupg, ~/.aws, hub's own config and data, harness logins, ~/.git-credentials).
+    # protected_paths: [~/private]
+    # Claude edit runs: "auto" uses Claude's OS sandbox when it can run (Linux: bwrap + socat),
+    # "required" refuses to run without it, "off" never uses it.
+    # claude_sandbox: auto
+    # Claude/Codex edit runs default to automatic permission review. Read/research stay allowlist.
+    # Codex's reviewer may let a command out of the Codex sandbox, and
+    # hub can't give Codex a deny list (push, merge and the like are only told to it as off limits).
+    # codex_auto: true         # default; false refuses auto mode, including the edit default
+    # Codex runs with --ask: the requester answers what the Codex sandbox blocks. It runs Codex through
+    # `codex app-server`, which (unlike `codex exec`) loads the user's own exec rules (~/.codex/rules): a
+    # command one of them allows runs outside the sandbox with no question, as does one the requester allows.
+    # codex_ask: false
+    # sandbox_domains: [github.com, api.github.com, pypi.org, files.pythonhosted.org]
+    # task_hosts: true          # false: runs can't add domains for themselves (hub d --allow-host)
+    # Directories put first on Claude/Codex runs' PATH, for tools the agent's service doesn't see.
+    # (~ is this node's home.) Linux runs already get ~/.local/bin, ~/.bun/bin, nvm node, pnpm and cargo.
+    # run_path: [~/.deno/bin]
+  laptop:
+    os: windows
+    description: GPU laptop, Windows native (Codex + Claude desktop apps)
+    capabilities: [gpu, windows, watchable]
+    # For picking machines (hub targets' suggestion):
+    # always_on: true   # reliably on: preferred when machines are about equally busy
+    # light: true       # small or busy with other things: last, and only for simple jobs that read
+    # Install the server's /v1/dist build by itself when it changes (hub update does it by hand).
+    # Off on the server's own node, whose agent and server share one binary.
+    auto_update: true
+    harnesses:
+      claude: { bin: claude.exe, home: "%USERPROFILE%\\.claude" }
+      codex: { bin: codex.exe, home: "%USERPROFILE%\\.codex" }
+      # Optional official agy CLI; see deploy/README.md for limits and activation.
+      # antigravity: { bin: "%LOCALAPPDATA%/agy/bin/agy.exe" }
+# Team mode: several people on one server. Without this block (the default) Hub is one person's, and every
+# machine with the search scope reads everything. With it, sessions are private to their owner until shared
+# (hub team share), and jobs run only on the sender's own machines: teammates share logs, never machines. Read
+# docs/team.md first: it doesn't hide anything from whoever runs the server. Older hub builds refuse this block.
+# team:
+#   approvals: pin   # lets a file go from one person to another once both typed their PIN for it; without this none can
+#   people:
+#     ana: { nodes: [ana-laptop, ana-desktop] }
+#     ben: { nodes: [ben-laptop] }
+
+# Dispatch targets ("node:harness"). A harness is only dispatchable with an
+# entry here. On Windows a bare bin (claude.exe/codex.exe) that isn't on PATH
+# is found in the desktop apps' bundles.
+targets:
+  atticpc:claude:
+    note: Claude Code on Atticpc
+    # The model gate picks a tier when hub d names no model; each list is in order of preference
+    # (the next one is used when the harness says the first is unavailable). Claude's own aliases
+    # (opus, sonnet) always mean its newest; pin an exact id (claude-opus-5-5) only on purpose.
+    tiers:
+      top: [opus]
+      # Simple jobs stay on the same model with less thinking.
+      worker: [opus]
+      worker_effort: low
+  atticpc:codex:
+    note: Codex CLI on Atticpc (sandboxed)
+    # Codex families (sol, luna, astra): each node runs the newest model of the family its Codex
+    # lists (`codex debug models`), so new releases are picked up without editing this file.
+    tiers:
+      top: [sol, astra]
+      worker: [luna]
+  atticpc:openclaw:
+    note: "OpenClaw main agent; models are provider/model, e.g. opencode-go/deepseek-v4-pro"
+  # laptop:antigravity:
+  #   default_model: gemini-4-neon  # verify with agy models
+  #   note: "File permissions; exact command grants run with user rights"
+  laptop:codex:
+    note: "Codex from the Windows app; its sandbox does not confine writes on Windows"
+  laptop:claude:
+    note: Claude Code from the Claude desktop app
+    # enabled: true            # default
+    # default_model: sonnet    # without tiers; omitted = the harness's own default
+    # tiers: { top: [...], worker: [...] }  # the model gate's choices (instead of default_model)
+    # default_effort: high     # claude: low..max, codex: low..ultra; default high; not for openclaw
+    # models: [haiku, sonnet]  # allowlist; omitted = any
+    # max_profile: edit        # read | edit
+    # timeout_minutes: 60      # a run's timeout when hub d names none
+    # max_timeout_minutes: 720 # the most --timeout may ask for (default: timeout_minutes)
+    # pool: claude             # the account it draws on; default: the harness name
+    #                          # (OpenClaw: openclaw:<model provider>)
+    # fallback: [atticpc:claude, "atticpc:openclaw:opencode-go/deepseek-v4-pro"]
+    #                          # where runs go while the pool is rate-limited, in order
+
+# Automatic routing: `hub d` without --to asks a classifier to pick among the targets that
+# have a `description:` (add one per target), plus "needs the owner".
+# router:
+#   classifier:
+#     provider: jev                     # jev (a decisions API) | llm-json (OpenAI-compatible chat)
+#     url: https://openrouter.ai/api/alpha/decisions
+#     model: typesafe/jev-1.13
+#     key_env: OPENROUTER_API_KEY       # from secrets.env_files
+#     prefer:                           # jev only: asked first, on a plan you already pay for; the url above is its backup
+#       name: opencode-go
+#       url: https://opencode.ai/inference/go/systemone/v1/systemone
+#       key_env: OPENCODE_GO_API_KEY    # its model is the one above without "typesafe/"
+#   auto_run_at: 0.6                    # confidence to run without asking
+#   load_guard: true                    # optional; requires fresh telemetry and rules.host_run_capacity
+#   ask_owner_at: 0.15                  # "needs the owner" probability that always asks
+#   # confirm_always: [{ pattern: "\\bfirmware\\b", reason: "physical hardware" }]  # default: a built-in list
+#   model_gate:                         # the second decision: which tier (targets.*.tiers) when no model is named
+#     enabled: true
+#     step_down_at: 0.7                 # picks "worker" only at this confidence or more; otherwise "top"
+#     # top_description / worker_description: the tier cards the classifier judges by
+
+# Usage limits: a pool whose fullest window is at near_pct or more gets a warning.
+# quotas:
+#   near_pct: 90
+
+# Which nodes may dispatch where ("*", "node:*" or "node:harness"), and a rate limit per requesting node.
+rules:
+  dispatch_matrix:
+    atticpc: ["*"]
+    laptop: ["*"]
+  max_runs_per_hour: 30
+  # queue_expiry_hours: 72   # a run its machine hasn't started this long after it was sent is dropped and kept for you to relaunch (0 = waits forever); older hub builds refuse this line
+  # Optional admission caps on queued, claimed and running jobs across every
+  # environment with the same physical_host label. Unlabeled hosts use the node name.
+  # Without a listed cap, admission is unchanged. See docs/run-admission.md.
+  # host_run_capacity:
+  #   Atticpc: 2
+  # Runs in ask mode (`hub d --ask`): the run's requester answers what would otherwise be refused.
+  # approvals:
+  #   timeout_minutes: 10     # no answer by then = refused
+  #   # What no agent may allow, whatever its requester answers (regular expressions, case-insensitive,
+  #   # tested against "<tool> <the whole action>"). Omitted = a built-in list: hardware, sending to
+  #   # other people, production deploys and releases, sudo. Setting it replaces that list. A pattern
+  #   # catches plain wording only, so it backs up the requester's reading and doesn't replace it.
+  #   # A server from before ask mode won't start with this block in place.
+  #   never:
+  #     - { pattern: '\bmake\s+release\b', reason: a release }
+  #   # The owner's own channel. Without it, what `never` matches is refused at once. With it, that (and an
+  #   # ordinary question nobody has waited on for a while) is sent to them on Telegram with Allow/Refuse
+  #   # buttons, and no agent can answer it. The hub reads the bot itself (getUpdates): use a bot of its
+  #   # own, not one another service already reads. Needs the token in a secret (secrets.env_files or the
+  #   # environment); without it the channel stays off and the server says so at start.
+  #   owner:
+  #     telegram:
+  #       chat_id: "123456789"                   # the only chat whose taps count: your private chat with the bot
+  #       token_secret: HUB_TELEGRAM_BOT_TOKEN   # name of the secret holding the bot token (this is the default)
+  #     timeout_minutes: 30                      # 1..240: how long the owner has
+  #     unattended_after_seconds: 90             # 15..3600, shorter than timeout_minutes above: a question nobody is waiting on goes to them after this
+
+# Repos `hub d --repo <name>` can work in: worktree (a new git worktree on
+# hub/<run>), readonly (the checkout itself, read profile only) or forbidden. List every machine
+# that has a checkout: `--repo <name> --base pr:12` fetches what it needs from origin, so the job can
+# run on any of them. `hub targets` shows the list.
+repos:
+  hub:
+    policy: worktree
+    paths:
+      atticpc: ~/code/hub
+      laptop: '%USERPROFILE%\code\hub'
+
+# Env files the server reads keys from (KEY=VALUE lines; the process environment wins).
+secrets:
+  env_files: [~/.keys/gemini.env, ~/.keys/openrouter.env, ~/.keys/opencode-go.env]
+# The model registry (optional): one entry per role, each with provider, family (a template with
+# {v} where the version goes, or a family word like opus/sol) and an optional exact pin. A pin here
+# wins over the older keys (ask.models[i].model, embed.model, router.classifier.model), which keep
+# working. `hub models` shows what every role resolves to; `hub models check` reports missing or
+# newer ids (report-only). Roles: ask_primary, ask_fallback, embed, router, review, codex_top,
+# codex_worker, claude_top, claude_worker, antigravity_top, antigravity_worker.
+# Changing models.embed.pin is a migration (except gemini-embedding-2-preview -> gemini-embedding-2,
+# which share their vectors): see docs/embedding-migration.md. After changing
+# models.review, rerun `hub review install ...`: the installed timer keeps the --to it was given.
+# models:
+#   ask_fallback: { family: "deepseek/deepseek-v{v}-flash", pin: deepseek/deepseek-v4.1-flash-1214 }
+#   review: { provider: claude-cli, family: opus, target: atticpc:claude }
+# Semantic search. Omit to run keyword-only.
+embed:
+  provider: gemini
+  model: gemini-embedding-2
+  dims: 768
+  key_env: GEMINI_API_KEY
+  # Matches by meaning that score lower (0 to 1, higher is closer) are left out. 0.62, the default, was measured for
+  # gemini-embedding-2 at 768 numbers; another model needs its own. For one search: hub search --min-score 0.5 "<query>"
+  min_score: 0.62
+# Or any OpenAI-compatible embeddings API, such as a model gateway: with ask.models below on it too, one key runs
+# everything. Choose the model before the first start: another one later can't search what this one stored
+# (docs/embedding-migration.md).
+# embed:
+#   provider: openai-compatible
+#   base_url: https://gateway.example/v1   # hub calls <base_url>/embeddings
+#   model: your-embedding-model            # the id the gateway knows it by
+#   dims: 1024                             # how many numbers it returns per text; a wrong value is named in the log
+#   key_env: TEAM_GATEWAY_KEY
+#   min_score: 0.4                         # differs a lot between models: `hub embed eval` suggests one. Left out, nothing is held back
+#   # stored_as: your-embedding-model      # the name its vectors are kept under (default: model). Keep it when only the id changes
+#   # query_prefix: "query: "              # if the model's card asks for one
+#   # document_prefix: "passage: "
+#   # send_dims: true                      # also ask for `dims`, for a model that can shorten its vectors
+#   # batch_size: 32                       # texts per request
+#   # timeout_seconds: 60                  # for one such request
+# The only hosts hub ask, the embeddings and the router may send to. With it, hub.yaml is refused if one of them
+# names another host or plain http, and redirects aren't followed.
+# model_hosts: [gateway.example]
+# `hub ask`: models are tried in order, so the plan already paid for (OpenCode Go) goes first and the API that
+# charges per call (OpenRouter) is its backup. `hub status` shows who answers. Omit to disable /v1/ask.
+ask:
+  models:
+    - name: opencode-go
+      base_url: https://opencode.ai/zen/go/v1
+      model: deepseek-v4.1-flash
+      key_env: OPENCODE_GO_API_KEY
+      session_header: x-opencode-session
+    - name: openrouter
+      base_url: https://openrouter.ai/api/v1
+      model: deepseek/deepseek-v4.1-flash-1214
+      key_env: OPENROUTER_API_KEY
+  max_rounds: 2
+  timeout_seconds: 60
+  max_per_minute: 10
+  # The two model calls of an ask, each with its own settings; what is left out keeps its default.
+  # plan:                        # turns the question into searches
+  #   thinking: low              # none | low | medium | high | max; default: the model's own
+  #   max_tokens: 4000           # reply limit, thinking included
+  # answer:                      # writes the answer
+  #   max_tokens: 8000
+  #   models:                    # default: ask.models. In order too, so name OpenCode Go first where it has the model
+  #     - {name: fast, base_url: https://openrouter.ai/api/v1, model: <id>, key_env: OPENROUTER_API_KEY}
+  # check: {}                    # a second look at the sentences most likely to be wrong, a few seconds more; off without this line
+
+# Target health checks (hub health). All optional; these are the defaults.
+health:
+  enabled: true
+  interval_hours: 6
+  canary: true                # one "Reply with exactly: ok" call per claude/codex target per check (never in team mode)
+  canary_timeout_seconds: 90
+  min_free_gib: 5
+  notify: true                # Telegram note via rules.approvals.owner when a target goes down / comes back
+  login_warn_hours: 24        # and this long before a node's Claude login may end (0: never)
+  # Machines that should always be on: a note when one is silent for offline_after_minutes.
+  # Not the server's own machine: a server that is down can't send anything.
+  # expect_online: [raspi]
+  # offline_after_minutes: 15
+  # Backups: a note when the file is older than max_age_hours. The backup job touches it when it succeeds.
+  # backups:
+  #   - { name: drive, stamp: ~/.local/state/backup/last-ok, max_age_hours: 26 }
